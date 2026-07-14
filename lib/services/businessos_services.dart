@@ -1,6 +1,7 @@
 import 'activity_service.dart';
 import 'analytics_service.dart';
 import 'business_profile_service.dart';
+import 'engine_storage_service.dart';
 import 'expenses_service.dart';
 import 'inventory_service.dart';
 import 'reports_service.dart';
@@ -12,10 +13,15 @@ class BusinessOSServices {
   BusinessOSServices._();
 
   static final SettingsService settings = SettingsService();
+
   static final ActivityService activity = ActivityService();
+
   static final BusinessProfileService businessProfile =
       BusinessProfileService();
+
   static final ExpensesService expenses = ExpensesService();
+
+  static final EngineStorageService engineStorage = EngineStorageService();
 
   static final InventoryService inventory = InventoryService();
 
@@ -32,6 +38,11 @@ class BusinessOSServices {
   static Future<void> initialize() async {
     await settings.loadSettings();
     await businessProfile.loadProfile();
+
+    // Restore the newer BusinessOS domain engines before the legacy
+    // inventory and sales services are loaded.
+    await engineStorage.initialize();
+
     await inventory.loadItems();
     await sales.loadSales();
     await activity.loadEvents();
