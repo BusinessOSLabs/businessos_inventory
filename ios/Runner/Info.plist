@@ -43,7 +43,9 @@
 					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
 					<key>UISceneStoryboardFile</key>
 					<string>Main</string>
-				</dict>
+					<key>NSCameraUsageDescription</key>
+	<string>BusinessOS uses the camera to scan product barcodes for inventory, receiving, and checkout.</string>
+</dict>
 			</array>
 		</dict>
 	</dict>

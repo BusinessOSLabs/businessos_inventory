@@ -31,6 +31,7 @@
 
   <title>businessos_inventory</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://unpkg.com/@zxing/browser@0.1.5"></script>
 </head>
 <body>
   <!--
@@ -42,5 +43,239 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script src="flutter_bootstrap.js" async></script>
+
+  <script>
+    (() => {
+      const activeScanners = new Map();
+
+      function normalizeError(error) {
+        if (!error) {
+          return "Unknown camera error.";
+        }
+
+        const name = error.name || "CameraError";
+        const message = error.message || String(error);
+
+        return `${name}: ${message}`;
+      }
+
+      function stopScanner(elementId) {
+        const active = activeScanners.get(elementId);
+
+        if (!active) {
+          return;
+        }
+
+        try {
+          if (active.controls) {
+            active.controls.stop();
+          }
+        } catch (_) {}
+
+        try {
+          const video = active.video;
+
+          if (video && video.srcObject) {
+            video.srcObject
+              .getTracks()
+              .forEach((track) => track.stop());
+
+            video.srcObject = null;
+          }
+        } catch (_) {}
+
+        activeScanners.delete(elementId);
+      }
+
+      async function startScanner(
+        elementId,
+        onDetected,
+        onError
+      ) {
+        stopScanner(elementId);
+
+        const root = document.getElementById(elementId);
+
+        if (!root) {
+          onError(`Scanner container "${elementId}" was not found.`);
+          return;
+        }
+
+        root.replaceChildren();
+
+        const wrapper = document.createElement("div");
+        wrapper.style.position = "relative";
+        wrapper.style.width = "100%";
+        wrapper.style.height = "100%";
+        wrapper.style.overflow = "hidden";
+        wrapper.style.background = "#000";
+        wrapper.style.borderRadius = "18px";
+
+        const video = document.createElement("video");
+        video.autoplay = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.setAttribute("playsinline", "");
+        video.setAttribute("webkit-playsinline", "");
+        video.style.position = "absolute";
+        video.style.inset = "0";
+        video.style.width = "100%";
+        video.style.height = "100%";
+        video.style.objectFit = "cover";
+        video.style.background = "#000";
+
+        const shade = document.createElement("div");
+        shade.style.position = "absolute";
+        shade.style.inset = "0";
+        shade.style.pointerEvents = "none";
+        shade.style.background = "rgba(0, 0, 0, 0.16)";
+
+        const frame = document.createElement("div");
+        frame.style.position = "absolute";
+        frame.style.left = "7%";
+        frame.style.right = "7%";
+        frame.style.top = "50%";
+        frame.style.height = "34%";
+        frame.style.transform = "translateY(-50%)";
+        frame.style.border = "4px solid white";
+        frame.style.borderRadius = "22px";
+        frame.style.boxShadow =
+          "0 0 0 9999px rgba(0, 0, 0, 0.30)";
+        frame.style.pointerEvents = "none";
+
+        const scanLine = document.createElement("div");
+        scanLine.style.position = "absolute";
+        scanLine.style.left = "6%";
+        scanLine.style.right = "6%";
+        scanLine.style.top = "50%";
+        scanLine.style.height = "3px";
+        scanLine.style.background = "#ff5252";
+        scanLine.style.boxShadow =
+          "0 0 10px rgba(255, 82, 82, 0.95)";
+
+        const status = document.createElement("div");
+        status.style.position = "absolute";
+        status.style.left = "16px";
+        status.style.right = "16px";
+        status.style.bottom =
+          "max(18px, env(safe-area-inset-bottom))";
+        status.style.padding = "14px";
+        status.style.borderRadius = "16px";
+        status.style.background = "rgba(0, 0, 0, 0.76)";
+        status.style.color = "#fff";
+        status.style.textAlign = "center";
+        status.style.fontFamily =
+          "-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        status.style.fontWeight = "700";
+        status.textContent = "Starting camera…";
+
+        wrapper.append(
+          video,
+          shade,
+          frame,
+          scanLine,
+          status
+        );
+
+        root.appendChild(wrapper);
+
+        if (!window.ZXingBrowser) {
+          const message =
+            "ZXing barcode library could not be loaded.";
+
+          status.textContent = message;
+          onError(message);
+          return;
+        }
+
+        try {
+          const reader =
+            new ZXingBrowser.BrowserMultiFormatReader();
+
+          let detected = false;
+
+          const constraints = {
+            audio: false,
+            video: {
+              facingMode: {
+                ideal: "environment"
+              },
+              width: {
+                ideal: 1920
+              },
+              height: {
+                ideal: 1080
+              }
+            }
+          };
+
+          const controls =
+            await reader.decodeFromConstraints(
+              constraints,
+              video,
+              (result, error) => {
+                if (detected) {
+                  return;
+                }
+
+                if (result) {
+                  const code =
+                    result.getText()?.trim();
+
+                  if (!code) {
+                    return;
+                  }
+
+                  detected = true;
+                  status.textContent =
+                    `Detected: ${code}`;
+
+                  onDetected(code);
+                  stopScanner(elementId);
+                  return;
+                }
+
+                if (
+                  error &&
+                  error.name !== "NotFoundException" &&
+                  error.name !== "ChecksumException" &&
+                  error.name !== "FormatException"
+                ) {
+                  console.warn(
+                    "BusinessOS barcode warning:",
+                    error
+                  );
+                }
+              }
+            );
+
+          activeScanners.set(elementId, {
+            controls,
+            video
+          });
+
+          await video.play();
+
+          status.textContent =
+            "Scanning automatically";
+        } catch (error) {
+          const message = normalizeError(error);
+
+          status.textContent = message;
+          onError(message);
+          stopScanner(elementId);
+        }
+      }
+
+      window.businessOSStartScanner = startScanner;
+      window.businessOSStopScanner = stopScanner;
+
+      window.addEventListener("pagehide", () => {
+        for (const elementId of activeScanners.keys()) {
+          stopScanner(elementId);
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

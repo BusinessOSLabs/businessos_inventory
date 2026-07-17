@@ -1,14 +1,54 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_constants.dart';
+import '../../engine/business_event_engine.dart';
+import '../../engine/inventory_engine.dart';
+import '../../engine/stock_item_engine.dart';
 import '../../models/activity_event.dart';
+import '../../models/business_event.dart';
 import '../../models/expense.dart';
 import '../../models/inventory_record.dart';
+import '../../models/inventory_transaction.dart';
 import '../../models/sale_record.dart';
+import '../../models/stock_item.dart';
 import '../../screens/expenses/expenses_screen.dart';
+import '../../screens/inventory_lab/inventory_lab_screen.dart';
+import '../inventory/inventory_item_inspector_screen.dart';
+import '../../screens/products/products_screen.dart';
+import '../../screens/register/register_screen.dart';
+import '../../screens/receiving/purchases_receiving_screen.dart';
 import '../../services/businessos_engine.dart';
 import '../../services/businessos_services.dart';
+import '../../services/legacy_inventory_migration_service.dart';
 import 'widgets/dashboard_header.dart';
+
+class _SaleOption {
+  final InventoryItem? legacyItem;
+  final StockItem? stockItem;
+
+  const _SaleOption.legacy(this.legacyItem) : stockItem = null;
+
+  const _SaleOption.ledger(this.stockItem) : legacyItem = null;
+
+  bool get isLedger => stockItem != null;
+
+  String get name => stockItem?.name ?? legacyItem!.name;
+
+  double get costPrice => stockItem?.costBasis ?? legacyItem!.costPrice;
+
+  double get sellingPrice =>
+      stockItem?.defaultSellingPrice ?? legacyItem!.sellingPrice;
+
+  int get availableQuantity {
+    final item = stockItem;
+
+    if (item != null) {
+      return InventoryEngine.availableQuantityFor(item.id);
+    }
+
+    return legacyItem!.quantity;
+  }
+}
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -60,6 +100,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int get lowStockCount => lowStockItems.length;
 
   String get currencySymbol => BusinessOSServices.settings.currencySymbol;
+
+  int get engineInventoryRemaining {
+    return StockItemEngine.items.fold(
+      0,
+      (total, item) => total + InventoryEngine.availableQuantityFor(item.id),
+    );
+  }
+
+  double get engineInventoryValue {
+    return StockItemEngine.items.fold(0, (total, item) {
+      final quantity = InventoryEngine.availableQuantityFor(item.id);
+      return total + (quantity * item.costBasis);
+    });
+  }
+
+  List get activeInventoryItems {
+    return StockItemEngine.items.where((item) {
+      return InventoryEngine.availableQuantityFor(item.id) > 0;
+    }).toList();
+  }
+
+  bool _hasPurchaseReceipt(String stockItemId) {
+    return InventoryEngine.transactionsForStockItem(stockItemId).any(
+      (transaction) =>
+          transaction.affectsStockBalance &&
+          transaction.quantityChange > 0 &&
+          transaction.type.name == 'purchaseReceipt',
+    );
+  }
+
+  List get receivedGoodsItems {
+    return StockItemEngine.items.where((item) {
+      return _hasPurchaseReceipt(item.id);
+    }).toList();
+  }
+
+  int _receivedGoodsQuantity(String stockItemId) {
+    return InventoryEngine.transactionsForStockItem(stockItemId)
+        .where(
+          (transaction) =>
+              transaction.affectsStockBalance &&
+              transaction.quantityChange > 0 &&
+              transaction.type.name == 'purchaseReceipt',
+        )
+        .fold<int>(
+          0,
+          (total, transaction) => total + transaction.quantityChange,
+        );
+  }
+
+  int get engineLowStockCount {
+    return StockItemEngine.items.where((item) {
+      final quantity = InventoryEngine.availableQuantityFor(item.id);
+      return quantity <= item.minimumStockLevel;
+    }).length;
+  }
 
   String formatDateTime(DateTime date) {
     final hour = date.hour == 0
@@ -170,6 +266,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ).push(MaterialPageRoute(builder: (_) => const ExpensesScreen()));
   }
 
+  void openInventoryLab() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const InventoryLabScreen()));
+  }
+
+  void openInventoryItem(StockItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => InventoryItemInspectorScreen(item: item),
+      ),
+    );
+  }
+
+  void openProducts() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ProductsScreen()));
+  }
+
+  void openRegister() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const RegisterScreen()));
+  }
+
+  void openPurchasesReceiving() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PurchasesReceivingScreen()));
+  }
+
   void showExpensesDetails() {
     final expenses = BusinessOSEngine.expenses;
 
@@ -215,178 +343,136 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void showInventoryValueDetails() {
     showSummaryDetails(
       'Inventory Value',
-      inventory.isEmpty
-          ? [const Text('No inventory recorded yet.')]
-          : inventory
-                .map(
-                  (item) => detailRow(
-                    item.name,
-                    '${item.quantity} left × $currencySymbol${item.costPrice.toStringAsFixed(2)} cost = $currencySymbol${(item.quantity * item.costPrice).toStringAsFixed(2)}',
-                  ),
-                )
-                .toList(),
+      activeInventoryItems.isEmpty
+          ? [const Text('No inventory currently in stock.')]
+          : activeInventoryItems.map((item) {
+              final quantity = InventoryEngine.availableQuantityFor(item.id);
+              final value = quantity * item.costBasis;
+
+              return detailRow(
+                item.name,
+                '$quantity ${item.baseUnit}'
+                '${quantity == 1 ? "" : "s"} × '
+                '$currencySymbol${item.costBasis.toStringAsFixed(2)} '
+                '= $currencySymbol${value.toStringAsFixed(2)}',
+              );
+            }).toList(),
     );
   }
 
-  void addInventory() {
-    final nameController = TextEditingController();
-    final categoryController = TextEditingController();
-    final costController = TextEditingController();
-    final priceController = TextEditingController();
-    final quantityController = TextEditingController();
-    final notesController = TextEditingController();
+  Future<void> migrateLegacyInventory() async {
+    final legacyCount = inventory.length;
 
-    String selectedCondition = 'Good';
-    bool tested = false;
-    final List<String> selectedPlatforms = [];
+    if (legacyCount == 0) {
+      return;
+    }
 
-    showDialog(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (context, dialogSetState) => AlertDialog(
-          title: const Text('Add Inventory'),
-          content: SingleChildScrollView(
-            child: Column(
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Item name'),
-                ),
-                TextField(
-                  controller: categoryController,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                ),
-                TextField(
-                  controller: costController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Cost each'),
-                ),
-                TextField(
-                  controller: priceController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Sell each'),
-                ),
-                TextField(
-                  controller: quantityController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Quantity'),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedCondition,
-                  items: conditions
-                      .map(
-                        (condition) => DropdownMenuItem(
-                          value: condition,
-                          child: Text(condition),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      dialogSetState(() => selectedCondition = value);
-                    }
-                  },
-                  decoration: const InputDecoration(labelText: 'Condition'),
-                ),
-                CheckboxListTile(
-                  value: tested,
-                  onChanged: (value) {
-                    dialogSetState(() => tested = value ?? false);
-                  },
-                  title: const Text('Tested / Checked'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-                const SizedBox(height: 8),
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Listed On',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                ...channels.map(
-                  (channel) => CheckboxListTile(
-                    value: selectedPlatforms.contains(channel),
-                    onChanged: (value) {
-                      dialogSetState(() {
-                        if (value == true) {
-                          selectedPlatforms.add(channel);
-                        } else {
-                          selectedPlatforms.remove(channel);
-                        }
-                      });
-                    },
-                    title: Text(channel),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                TextField(
-                  controller: notesController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes',
-                    hintText: 'Example: Disc tested, no skips, small scratch.',
-                  ),
-                ),
-              ],
-            ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Migrate Legacy Inventory'),
+        content: Text(
+          'This will move $legacyCount legacy inventory '
+          '${legacyCount == 1 ? "record" : "records"} into Products & Stock '
+          'and create opening-balance ledger transactions. '
+          'The old records will only be removed after everything saves '
+          'successfully.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.sync_alt),
+            label: const Text('Migrate Now'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    try {
+      final result = await LegacyInventoryMigrationService.migrateAll(
+        inventoryService: BusinessOSServices.inventory,
+        engineStorage: BusinessOSServices.engineStorage,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        inventory.clear();
+      });
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Migration Complete'),
+          content: Text(
+            'Migrated ${result.sourceRecords} legacy '
+            '${result.sourceRecords == 1 ? "record" : "records"}.\n\n'
+            'Products created: ${result.productsCreated}\n'
+            'Stock items created: ${result.stockItemsCreated}\n'
+            'Opening balances created: '
+            '${result.openingTransactionsCreated}\n'
+            'Already migrated: ${result.recordsAlreadyMigrated}',
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
             FilledButton(
-              onPressed: () async {
-                if (nameController.text.trim().isEmpty) return;
-
-                final newItem = InventoryItem(
-                  name: nameController.text.trim(),
-                  category: categoryController.text.trim(),
-                  costPrice: double.tryParse(costController.text) ?? 0,
-                  sellingPrice: double.tryParse(priceController.text) ?? 0,
-                  quantity: int.tryParse(quantityController.text) ?? 0,
-                  condition: selectedCondition,
-                  tested: tested,
-                  notes: notesController.text.trim(),
-                  listedOn: List.from(selectedPlatforms),
-                  createdAt: DateTime.now(),
-                );
-
-                setState(() {
-                  inventory.add(newItem);
-                });
-
-                BusinessOSEngine.logInventoryAdded(
-                  itemName: newItem.name,
-                  quantity: newItem.quantity,
-                );
-
-                await saveData();
-
-                if (!context.mounted) return;
-                Navigator.pop(context);
-              },
-              child: const Text('Save Inventory'),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Done'),
             ),
           ],
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Migration Failed'),
+          content: Text('$error\n\nYour legacy inventory records were kept.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  void addInventory() {
+    openProducts();
   }
 
   void recordSale() {
-    final availableInventory = inventory
+    final legacyOptions = inventory
         .where((item) => item.quantity > 0)
+        .map(_SaleOption.legacy)
         .toList();
 
-    if (availableInventory.isEmpty) return;
+    final ledgerOptions = StockItemEngine.items
+        .where((item) => InventoryEngine.availableQuantityFor(item.id) > 0)
+        .map(_SaleOption.ledger)
+        .toList();
 
-    InventoryItem selectedItem = availableInventory.first;
+    final availableOptions = [...ledgerOptions, ...legacyOptions];
+
+    if (availableOptions.isEmpty) return;
+
+    _SaleOption selectedOption = availableOptions.first;
     String selectedChannel = channels.first;
+
     final quantityController = TextEditingController(text: '1');
     final salePriceController = TextEditingController(
-      text: selectedItem.sellingPrice.toStringAsFixed(2),
+      text: selectedOption.sellingPrice.toStringAsFixed(2),
     );
 
     showDialog(
@@ -397,20 +483,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
           content: SingleChildScrollView(
             child: Column(
               children: [
-                DropdownButtonFormField<InventoryItem>(
-                  initialValue: selectedItem,
-                  items: availableInventory
+                DropdownButtonFormField<_SaleOption>(
+                  initialValue: selectedOption,
+                  items: availableOptions
                       .map(
-                        (item) => DropdownMenuItem(
-                          value: item,
-                          child: Text('${item.name} (${item.quantity} left)'),
+                        (option) => DropdownMenuItem(
+                          value: option,
+                          child: Text(
+                            '${option.name} '
+                            '(${option.availableQuantity} available)'
+                            '${option.isLedger ? " • Ledger" : ""}',
+                          ),
                         ),
                       )
                       .toList(),
                   onChanged: (value) {
                     if (value != null) {
                       dialogSetState(() {
-                        selectedItem = value;
+                        selectedOption = value;
                         salePriceController.text = value.sellingPrice
                             .toStringAsFixed(2);
                       });
@@ -448,7 +538,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   decoration: InputDecoration(
                     labelText: 'Sale price each',
                     helperText:
-                        'Default: $currencySymbol${selectedItem.sellingPrice.toStringAsFixed(2)}',
+                        'Default: $currencySymbol${selectedOption.sellingPrice.toStringAsFixed(2)}',
                   ),
                 ),
               ],
@@ -462,41 +552,115 @@ class _DashboardScreenState extends State<DashboardScreen> {
             FilledButton(
               onPressed: () async {
                 final quantitySold = int.tryParse(quantityController.text) ?? 1;
+                final availableQuantity = selectedOption.availableQuantity;
 
-                if (quantitySold <= 0 || quantitySold > selectedItem.quantity) {
+                if (quantitySold <= 0 || quantitySold > availableQuantity) {
                   return;
                 }
 
+                final soldAt = DateTime.now();
                 final salePriceEach =
                     double.tryParse(salePriceController.text) ??
-                    selectedItem.sellingPrice;
+                    selectedOption.sellingPrice;
+
+                if (salePriceEach < 0) return;
 
                 final totalSale = salePriceEach * quantitySold;
                 final profit =
-                    (salePriceEach - selectedItem.costPrice) * quantitySold;
+                    (salePriceEach - selectedOption.costPrice) * quantitySold;
 
-                setState(() {
-                  selectedItem.quantity -= quantitySold;
+                if (selectedOption.isLedger) {
+                  final stockItem = selectedOption.stockItem!;
+                  final uniqueId = soldAt.microsecondsSinceEpoch.toString();
+                  final saleId = 'sale-$uniqueId';
+                  final eventId = 'sale-event-$uniqueId';
+                  final transactionId = 'sale-transaction-$uniqueId';
 
-                  sales.insert(
-                    0,
-                    Sale(
-                      itemName: selectedItem.name,
-                      channel: selectedChannel,
-                      quantity: quantitySold,
-                      totalSale: totalSale,
-                      profit: profit,
-                      soldAt: DateTime.now(),
-                    ),
+                  final eventSnapshot = List<BusinessEvent>.from(
+                    BusinessEventEngine.events,
                   );
-                });
+                  final transactionSnapshot = List<InventoryTransaction>.from(
+                    InventoryEngine.transactions,
+                  );
 
-                await BusinessOSEngine.logSaleRecorded(
-                  itemName: selectedItem.name,
+                  try {
+                    BusinessEventEngine.commit(
+                      BusinessEvent(
+                        id: eventId,
+                        type: BusinessEventType.saleCompleted,
+                        status: BusinessEventStatus.completed,
+                        createdAt: soldAt,
+                        completedAt: soldAt,
+                        relatedSaleId: saleId,
+                        relatedProductIds: [stockItem.id],
+                        relatedTransactionIds: [transactionId],
+                        reason: 'Sale recorded',
+                        metadata: {
+                          'stockItemId': stockItem.id,
+                          'itemName': stockItem.name,
+                          'channel': selectedChannel,
+                          'quantity': quantitySold,
+                          'unitCost': stockItem.costBasis,
+                          'unitSellingPrice': salePriceEach,
+                          'totalSale': totalSale,
+                          'profit': profit,
+                        },
+                      ),
+                    );
+
+                    InventoryEngine.commit(
+                      InventoryTransaction(
+                        id: transactionId,
+                        stockItemId: stockItem.id,
+                        businessEventId: eventId,
+                        type: InventoryTransactionType.sale,
+                        status: InventoryTransactionStatus.completed,
+                        quantityChange: -quantitySold,
+                        baseUnit: stockItem.baseUnit,
+                        sourceSaleId: saleId,
+                        unitCost: stockItem.costBasis,
+                        unitSellingPrice: salePriceEach,
+                        reason: 'Sale completed',
+                        createdAt: soldAt,
+                        completedAt: soldAt,
+                        metadata: {
+                          'itemName': stockItem.name,
+                          'channel': selectedChannel,
+                        },
+                      ),
+                    );
+
+                    await BusinessOSServices.engineStorage.saveBusinessEvents();
+                    await BusinessOSServices.engineStorage
+                        .saveInventoryTransactions();
+                  } catch (_) {
+                    BusinessEventEngine.restoreEvents(eventSnapshot);
+                    InventoryEngine.restoreTransactions(transactionSnapshot);
+                    rethrow;
+                  }
+                } else {
+                  selectedOption.legacyItem!.quantity -= quantitySold;
+                }
+
+                final sale = Sale(
+                  itemName: selectedOption.name,
+                  channel: selectedChannel,
                   quantity: quantitySold,
                   totalSale: totalSale,
                   profit: profit,
-                  channel: selectedChannel,
+                  soldAt: soldAt,
+                );
+
+                setState(() {
+                  sales.insert(0, sale);
+                });
+
+                await BusinessOSEngine.logSaleRecorded(
+                  itemName: sale.itemName,
+                  quantity: sale.quantity,
+                  totalSale: sale.totalSale,
+                  profit: sale.profit,
+                  channel: sale.channel,
                 );
 
                 await saveData();
@@ -791,9 +955,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       horizontal: 12,
                                     ),
                                   ),
-                                  icon: const Icon(Icons.add_box, size: 20),
+                                  icon: const Icon(
+                                    Icons.inventory_2_outlined,
+                                    size: 20,
+                                  ),
                                   label: const Text(
-                                    'Inventory',
+                                    'Products',
                                     maxLines: 1,
                                     softWrap: false,
                                     overflow: TextOverflow.ellipsis,
@@ -806,7 +973,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               child: SizedBox(
                                 height: 54,
                                 child: FilledButton.icon(
-                                  onPressed: inventoryRemaining == 0
+                                  onPressed:
+                                      inventoryRemaining == 0 &&
+                                          engineInventoryRemaining == 0
                                       ? null
                                       : recordSale,
                                   style: FilledButton.styleFrom(
@@ -859,8 +1028,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             height: 64,
                             child: FilledButton.icon(
                               onPressed: addInventory,
-                              icon: const Icon(Icons.add_box),
-                              label: const Text('Add Inventory'),
+                              icon: const Icon(Icons.inventory_2_outlined),
+                              label: const Text('Products & Stock'),
                             ),
                           ),
                         ),
@@ -869,7 +1038,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: SizedBox(
                             height: 64,
                             child: FilledButton.icon(
-                              onPressed: inventoryRemaining == 0
+                              onPressed:
+                                  inventoryRemaining == 0 &&
+                                      engineInventoryRemaining == 0
                                   ? null
                                   : recordSale,
                               icon: const Icon(Icons.flash_on),
@@ -885,6 +1056,86 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               onPressed: addExpense,
                               icon: const Icon(Icons.receipt_long_outlined),
                               label: const Text('Add Expense'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: OutlinedButton.icon(
+                      onPressed: openPurchasesReceiving,
+                      icon: const Icon(Icons.local_shipping_outlined),
+                      label: const Text(
+                        'Purchases & Receiving',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (isMobile)
+                    Column(
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          height: 56,
+                          child: FilledButton.icon(
+                            onPressed: engineInventoryRemaining > 0
+                                ? openRegister
+                                : null,
+                            icon: const Icon(Icons.point_of_sale_outlined),
+                            label: const Text(
+                              'Open Register',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 56,
+                          child: OutlinedButton.icon(
+                            onPressed: openProducts,
+                            icon: const Icon(Icons.science_outlined),
+                            label: const Text(
+                              'Products & Stock',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 56,
+                            child: FilledButton.icon(
+                              onPressed: engineInventoryRemaining > 0
+                                  ? openRegister
+                                  : null,
+                              icon: const Icon(Icons.point_of_sale_outlined),
+                              label: const Text(
+                                'Open Register',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: SizedBox(
+                            height: 56,
+                            child: OutlinedButton.icon(
+                              onPressed: openProducts,
+                              icon: const Icon(Icons.science_outlined),
+                              label: const Text(
+                                'Products & Stock',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
                             ),
                           ),
                         ),
@@ -931,9 +1182,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       statCard(
                         'Inventory Value',
-                        '$currencySymbol${inventoryValue.toStringAsFixed(2)}',
-                        'Based on cost',
+                        '$currencySymbol${engineInventoryValue.toStringAsFixed(2)}',
+                        'All available stock at cost',
                         onTap: showInventoryValueDetails,
+                      ),
+                      statCard(
+                        'Available Stock',
+                        '$engineInventoryRemaining',
+                        'Ledger balance',
+                        onTap: openInventoryLab,
+                      ),
+                      statCard(
+                        'Products',
+                        '$currencySymbol${engineInventoryValue.toStringAsFixed(2)}',
+                        'Inventory product records',
+                        onTap: openInventoryLab,
                       ),
                     ],
                   ),
@@ -992,8 +1255,146 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: 28),
                   sectionTitle('Inventory'),
                   card(
+                    activeInventoryItems.isEmpty
+                        ? const Text(
+                            'No products are currently available in inventory.',
+                          )
+                        : Column(
+                            children: activeInventoryItems.map((item) {
+                              final quantity =
+                                  InventoryEngine.availableQuantityFor(item.id);
+                              final value = quantity * item.costBasis;
+                              final isLow = quantity <= item.minimumStockLevel;
+
+                              return Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  onTap: () => openInventoryItem(item),
+                                  leading: Icon(
+                                    Icons.inventory_2_outlined,
+                                    color: isLow
+                                        ? Colors.orange
+                                        : Colors.deepPurple,
+                                  ),
+                                  title: Text(item.name),
+                                  subtitle: Text(
+                                    '${item.internalSku ?? "No SKU"} • '
+                                    '${item.location ?? "No location"} • '
+                                    '$currencySymbol'
+                                    '${value.toStringAsFixed(2)} value',
+                                  ),
+                                  trailing: Text(
+                                    '$quantity ${item.baseUnit}'
+                                    '${quantity == 1 ? "" : "s"}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: isLow
+                                          ? Colors.orange.shade800
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                  ),
+                  if (activeInventoryItems.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Inventory contains every product currently owned and '
+                      'available for sale, regardless of how it was acquired.',
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  sectionTitle('Received Goods'),
+                  card(
+                    receivedGoodsItems.isEmpty
+                        ? const Text(
+                            'No goods have been received through a purchase '
+                            'order.',
+                          )
+                        : Column(
+                            children: receivedGoodsItems.map((item) {
+                              final received = _receivedGoodsQuantity(item.id);
+                              final available =
+                                  InventoryEngine.availableQuantityFor(item.id);
+
+                              return Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  onTap: () => openInventoryItem(item),
+                                  leading: const Icon(
+                                    Icons.local_shipping_outlined,
+                                    color: Colors.blue,
+                                  ),
+                                  title: Text(item.name),
+                                  subtitle: Text(
+                                    '$received received through purchase '
+                                    'orders • $available currently available',
+                                  ),
+                                  trailing: Text(
+                                    '$received ${item.baseUnit}'
+                                    '${received == 1 ? "" : "s"}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                  ),
+                  if (receivedGoodsItems.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Received Goods is an arrival history. Accepted goods '
+                      'also remain part of the main Inventory balance.',
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  if (inventory.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: FilledButton.icon(
+                        onPressed: migrateLegacyInventory,
+                        icon: const Icon(Icons.sync_alt),
+                        label: Text(
+                          'Migrate ${inventory.length} Legacy '
+                          '${inventory.length == 1 ? "Record" : "Records"}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      child: const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'These records were created with the earlier '
+                          'inventory system. They remain available while we '
+                          'prepare a safe migration into Products & Stock and '
+                          'the inventory ledger.',
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  sectionTitle('Legacy Inventory'),
+                  card(
                     inventory.isEmpty
-                        ? const Text('No inventory yet. Add goods first.')
+                        ? const Text('No legacy inventory records remain.')
                         : Column(
                             children: inventory
                                 .map(
