@@ -25,11 +25,11 @@ Designed to help business owners understand:
 
 ### Dashboard
 
-![Dashboard](screenshots/dashboard.png)
+![Dashboard](https://raw.githubusercontent.com/BusinessOSLabs/businessos_inventory/main/screenshots/dashboard.png)
 
 ### Inventory
 
-![Inventory](screenshots/inventory.png)
+![Inventory](https://raw.githubusercontent.com/BusinessOSLabs/businessos_inventory/main/screenshots/inventory.png)
 
 
 
@@ -49,7 +49,8 @@ We are looking for small businesses and entrepreneurs to test BusinessOS and pro
 Have suggestions or want to test?
 
 Contact:
-businessoslabs@outlook.com
+
+📧 businessoslabs@outlook.com
 
 
 ## Mission
