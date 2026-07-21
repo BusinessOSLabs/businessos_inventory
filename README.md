@@ -6,7 +6,7 @@ BusinessOS Inventory is a simple inventory and business tracking application bui
 
 ## 📱 Download Android App
 
-[Download BusinessOS Inventory Community Edition APK](https://github.com/BusinessOSLabs/businessos_inventory/releases/latest)
+[📱 Download Android APK](https://github.com/BusinessOSLabs/businessos_inventory/releases/download/v0.1.1/BusinessOS_Inventory_Community_Edition.apk)
 
 Latest Android release:
 - Version: v0.1.1
