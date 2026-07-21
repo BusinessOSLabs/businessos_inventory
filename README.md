@@ -1,17 +1,60 @@
-# businessos_inventory
+# BusinessOS Inventory
 
-A new Flutter project.
+## Free Community Edition
 
-## Getting Started
+BusinessOS Inventory is a simple inventory and business tracking application built for small businesses.
 
-This project is a starting point for a Flutter application.
+Designed to help business owners understand:
 
-A few resources to get you started if this is your first Flutter project:
+- What products they have
+- What stock remains
+- What they sold
+- How much profit they made
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Features
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+✅ Product management  
+✅ Inventory tracking  
+✅ Sales recording  
+✅ Profit tracking  
+✅ Low stock alerts  
+✅ Business activity history  
+✅ Offline-first architecture  
+
+## Screenshots
+
+### Dashboard
+
+![Dashboard](screenshots/dashboard.png)
+
+### Inventory
+
+![Inventory](screenshots/inventory.png)
+
+### Register
+
+![Register](screenshots/register.png)
+
+
+## Early Release
+
+This is the first Community Edition release.
+
+We are looking for small businesses and entrepreneurs to test BusinessOS and provide feedback.
+
+## Current Limitations
+
+- Barcode scanning requires additional real-device testing
+- Early version under active development
+
+## Feedback
+
+Have suggestions or want to test?
+
+Contact:
+your-email@example.com
+
+
+## Mission
+
+Build simple, reliable software that helps small businesses operate better.
