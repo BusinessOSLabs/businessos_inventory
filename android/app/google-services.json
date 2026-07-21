@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:972001908349:android:17780d25da30415f194314",
         "android_client_info": {
-          "package_name": "com.example.businessos_inventory"
+          "package_name": "com.businessos.inventory"
         }
       },
       "oauth_client": [],

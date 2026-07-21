@@ -77,13 +77,16 @@ class ActivityService {
     required double totalSale,
     required double profit,
     required String channel,
+    String? paymentReference,
   }) async {
     await addEvent(
       ActivityEvent(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         type: ActivityEventType.sale,
         title: 'Sold $itemName ×$quantity',
-        description: 'Sale recorded successfully.',
+        description: paymentReference?.trim().isNotEmpty == true
+            ? 'Payment reference: ${paymentReference!.trim()}'
+            : 'Sale recorded successfully.',
         createdAt: DateTime.now(),
         metadata: {
           'itemName': itemName,
@@ -91,6 +94,8 @@ class ActivityService {
           'totalSale': totalSale,
           'profit': profit,
           'channel': channel,
+          if (paymentReference?.trim().isNotEmpty == true)
+            'paymentReference': paymentReference!.trim(),
         },
       ),
     );
@@ -107,10 +112,7 @@ class ActivityService {
         title: 'Added $quantity $itemName',
         description: 'Inventory stock was updated.',
         createdAt: DateTime.now(),
-        metadata: {
-          'itemName': itemName,
-          'quantity': quantity,
-        },
+        metadata: {'itemName': itemName, 'quantity': quantity},
       ),
     );
   }
@@ -126,10 +128,7 @@ class ActivityService {
         title: 'Low stock: $itemName',
         description: '$quantityLeft remaining.',
         createdAt: DateTime.now(),
-        metadata: {
-          'itemName': itemName,
-          'quantityLeft': quantityLeft,
-        },
+        metadata: {'itemName': itemName, 'quantityLeft': quantityLeft},
       ),
     );
   }

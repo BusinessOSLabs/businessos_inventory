@@ -17,8 +17,8 @@ class BusinessOSWebScannerLauncher {
     Timer? timeoutTimer;
 
     final scannerUrl = Uri(
-      path: '/businessos_scanner.html',
-      queryParameters: {'scannerId': scannerId, 'v': '2'},
+      path: '/businessos_scanner_v4.html',
+      queryParameters: {'scannerId': scannerId, 'v': '4'},
     ).toString();
 
     final popup = html.window.open(

@@ -97,7 +97,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<InventoryItem> get lowStockItems =>
       inventory.where((item) => item.quantity <= 3).toList();
 
-  int get lowStockCount => lowStockItems.length;
+  List<StockItem> get engineLowStockItems {
+    return StockItemEngine.items.where((item) {
+      final quantity = InventoryEngine.availableQuantityFor(item.id);
+      return quantity <= item.minimumStockLevel;
+    }).toList();
+  }
+
+  int get lowStockCount => lowStockItems.length + engineLowStockItems.length;
 
   String get currencySymbol => BusinessOSServices.settings.currencySymbol;
 
@@ -151,10 +158,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   int get engineLowStockCount {
-    return StockItemEngine.items.where((item) {
-      final quantity = InventoryEngine.availableQuantityFor(item.id);
-      return quantity <= item.minimumStockLevel;
-    }).length;
+    return engineLowStockItems.length;
   }
 
   String formatDateTime(DateTime date) {
@@ -1194,7 +1198,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       statCard(
                         'Products',
-                        '$currencySymbol${engineInventoryValue.toStringAsFixed(2)}',
+                        '${StockItemEngine.items.length}',
                         'Inventory product records',
                         onTap: openInventoryLab,
                       ),
@@ -1203,39 +1207,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: 28),
                   sectionTitle('Low Stock'),
                   card(
-                    lowStockItems.isEmpty
+                    lowStockItems.isEmpty && engineLowStockItems.isEmpty
                         ? const Text('No low stock items right now.')
                         : Column(
-                            children: lowStockItems
-                                .map(
-                                  (item) => Material(
-                                    color: Colors.transparent,
-                                    child: ListTile(
-                                      leading: const Icon(
-                                        Icons.warning_amber_rounded,
-                                        color: Colors.orange,
-                                      ),
-                                      title: Text(item.name),
-                                      subtitle: Text(
-                                        item.quantity == 0
-                                            ? 'Out of stock — restock needed'
-                                            : 'Low stock — 3 or fewer remaining',
-                                      ),
-                                      trailing: Text(
-                                        item.quantity == 0
-                                            ? 'Out of stock'
-                                            : '${item.quantity} left',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: item.quantity == 0
-                                              ? Colors.red
-                                              : Colors.orange.shade800,
-                                        ),
+                            children: [
+                              ...engineLowStockItems.map((item) {
+                                final quantity =
+                                    InventoryEngine.availableQuantityFor(
+                                      item.id,
+                                    );
+
+                                return Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    onTap: () => openInventoryItem(item),
+                                    leading: Icon(
+                                      Icons.warning_amber_rounded,
+                                      color: quantity == 0
+                                          ? Colors.red
+                                          : Colors.orange,
+                                    ),
+                                    title: Text(item.name),
+                                    subtitle: Text(
+                                      quantity == 0
+                                          ? 'Out of stock — restock needed'
+                                          : 'Low stock — minimum level '
+                                                '${item.minimumStockLevel}',
+                                    ),
+                                    trailing: Text(
+                                      quantity == 0
+                                          ? 'Out of stock'
+                                          : '$quantity left',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: quantity == 0
+                                            ? Colors.red
+                                            : Colors.orange.shade800,
                                       ),
                                     ),
                                   ),
-                                )
-                                .toList(),
+                                );
+                              }),
+                              ...lowStockItems.map(
+                                (item) => Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    onTap: () => showItemDetails(item),
+                                    leading: const Icon(
+                                      Icons.warning_amber_rounded,
+                                      color: Colors.orange,
+                                    ),
+                                    title: Text(item.name),
+                                    subtitle: Text(
+                                      item.quantity == 0
+                                          ? 'Out of stock — restock needed'
+                                          : 'Legacy inventory — 3 or fewer '
+                                                'remaining',
+                                    ),
+                                    trailing: Text(
+                                      item.quantity == 0
+                                          ? 'Out of stock'
+                                          : '${item.quantity} left',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: item.quantity == 0
+                                            ? Colors.red
+                                            : Colors.orange.shade800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                   ),
                   const SizedBox(height: 28),

@@ -514,9 +514,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
                           if (!dialogContext.mounted) return;
                           Navigator.pop(dialogContext);
-
-                          if (!mounted) return;
-                          setState(() {});
                         } catch (error) {
                           dialogSetState(() {
                             saving = false;
@@ -538,6 +535,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
     );
 
+    // Let the dialog finish its closing animation before disposing
+    // controllers that were attached to its text fields.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+
     nameController.dispose();
     brandController.dispose();
     categoryController.dispose();
@@ -549,6 +550,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
     reorderLevelController.dispose();
     barcodeController.dispose();
     notesController.dispose();
+
+    if (createdItem != null && mounted) {
+      setState(() {});
+    }
 
     final item = createdItem;
     final cameFromScan =
@@ -769,22 +774,31 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon),
+            Icon(icon, size: 26),
+            const SizedBox(height: 10),
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
             const Spacer(),
-            Text(title),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
             const SizedBox(height: 4),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
       ),
@@ -795,6 +809,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Widget build(BuildContext context) {
     final items = _filteredItems;
     final symbol = BusinessOSServices.settings.currencySymbol;
+    final isCompact = MediaQuery.sizeOf(context).width < 520;
 
     return Scaffold(
       appBar: AppBar(
@@ -814,11 +829,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
           const SizedBox(width: 16),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addProduct(addStockAfterCreation: true),
-        icon: const Icon(Icons.add_box_outlined),
-        label: const Text('Add Product'),
-      ),
+      floatingActionButton: isCompact
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _addProduct(addStockAfterCreation: true),
+              icon: const Icon(Icons.add_box_outlined),
+              label: const Text('Add Product'),
+            ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -844,7 +861,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 crossAxisCount: columns,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.35,
+                childAspectRatio: constraints.maxWidth < 520 ? 0.86 : 1.35,
                 children: [
                   _summaryCard(
                     title: 'Products',
@@ -879,22 +896,49 @@ class _ProductsScreenState extends State<ProductsScreen> {
             color: Theme.of(context).colorScheme.secondaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  const Icon(Icons.qr_code_scanner, size: 30),
-                  const SizedBox(width: 14),
-                  const Expanded(
-                    child: Text(
-                      'Scan a product barcode or SKU. Known products open '
-                      'immediately; unknown codes start a prefilled product.',
-                    ),
-                  ),
-                  FilledButton.icon(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compactPanel = constraints.maxWidth < 520;
+
+                  final description = Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.qr_code_scanner, size: 30),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Text(
+                          'Scan a product barcode or SKU. Known products open '
+                          'immediately; unknown codes start a prefilled product.',
+                        ),
+                      ),
+                    ],
+                  );
+
+                  final scanButton = FilledButton.icon(
                     onPressed: _scanProductCode,
                     icon: const Icon(Icons.qr_code_scanner),
                     label: const Text('Scan Code'),
-                  ),
-                ],
+                  );
+
+                  if (compactPanel) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        description,
+                        const SizedBox(height: 14),
+                        scanButton,
+                      ],
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Expanded(child: description),
+                      const SizedBox(width: 16),
+                      scanButton,
+                    ],
+                  );
+                },
               ),
             ),
           ),

@@ -293,6 +293,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final now = DateTime.now();
     final uniqueId = now.microsecondsSinceEpoch.toString();
+    final paymentReference = _paymentReferenceController.text.trim();
 
     final result = CheckoutCommitCoordinator.commit(
       sessionId: session.id,
@@ -315,6 +316,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         totalSale: sale.totalSale,
         profit: sale.profit,
         channel: sale.channel,
+        paymentReference: paymentReference.isEmpty ? null : paymentReference,
       );
     }
 
@@ -418,6 +420,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           LayoutBuilder(
             builder: (context, constraints) {
               final columns = constraints.maxWidth >= 800 ? 4 : 2;
+              final isCompact = constraints.maxWidth < 520;
 
               return GridView.count(
                 shrinkWrap: true,
@@ -425,7 +428,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 crossAxisCount: columns,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.35,
+                childAspectRatio: isCompact ? 0.92 : 1.35,
                 children: [
                   _summaryCard(
                     'Status',
@@ -635,7 +638,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             controller: _paymentReferenceController,
             enabled: session?.status == CheckoutSessionStatus.awaitingPayment,
             decoration: const InputDecoration(
-              labelText: 'Payment reference optional',
+              labelText: 'Payment reference (optional)',
               hintText: 'Generated automatically when empty',
             ),
           ),

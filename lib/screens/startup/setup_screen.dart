@@ -53,16 +53,16 @@ class _SetupScreenState extends State<SetupScreen> {
   }
 
   Future<void> chooseCurrency() async {
-    final searchController = TextEditingController();
+    var searchQuery = '';
 
     final selected = await showModalBottomSheet<SetupCurrencyOption>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) {
+      builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, sheetSetState) {
-            final query = searchController.text.trim().toLowerCase();
+            final query = searchQuery.trim().toLowerCase();
 
             final filteredCurrencies = _currencies.where((currency) {
               return query.isEmpty ||
@@ -78,7 +78,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   20,
                   20,
                   20,
-                  MediaQuery.of(context).viewInsets.bottom + 20,
+                  MediaQuery.viewInsetsOf(context).bottom + 20,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,16 +96,19 @@ class _SetupScreenState extends State<SetupScreen> {
                         ),
                         IconButton(
                           tooltip: 'Close',
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () => Navigator.pop(sheetContext),
                           icon: const Icon(Icons.close),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     TextField(
-                      controller: searchController,
                       autofocus: true,
-                      onChanged: (_) => sheetSetState(() {}),
+                      onChanged: (value) {
+                        sheetSetState(() {
+                          searchQuery = value;
+                        });
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Search currencies',
                         hintText: 'Dollar, Naira, USD, NGN...',
@@ -125,7 +128,6 @@ class _SetupScreenState extends State<SetupScreen> {
                                   const SizedBox(height: 6),
                               itemBuilder: (context, index) {
                                 final currency = filteredCurrencies[index];
-
                                 final isSelected =
                                     currency.code == _selectedCurrency?.code;
 
@@ -143,7 +145,7 @@ class _SetupScreenState extends State<SetupScreen> {
                                           )
                                         : const Icon(Icons.chevron_right),
                                     onTap: () {
-                                      Navigator.pop(context, currency);
+                                      Navigator.pop(sheetContext, currency);
                                     },
                                   ),
                                 );
@@ -158,8 +160,6 @@ class _SetupScreenState extends State<SetupScreen> {
         );
       },
     );
-
-    searchController.dispose();
 
     if (selected == null || !mounted) return;
 
@@ -178,6 +178,8 @@ class _SetupScreenState extends State<SetupScreen> {
       });
       return;
     }
+
+    FocusManager.instance.primaryFocus?.unfocus();
 
     setState(() {
       _isSaving = true;
@@ -211,7 +213,11 @@ class _SetupScreenState extends State<SetupScreen> {
 
       if (!mounted) return;
 
-      widget.onSetupComplete();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onSetupComplete();
+        }
+      });
     } catch (error, stackTrace) {
       debugPrint('BusinessOS setup failed: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -278,6 +284,7 @@ class _SetupScreenState extends State<SetupScreen> {
                           hintText: 'Optional — example: Jay’s Store',
                           helperText:
                               'You can add or change this later in Settings.',
+                          helperMaxLines: 2,
                           prefixIcon: Icon(Icons.storefront_outlined),
                           border: OutlineInputBorder(),
                         ),
@@ -285,7 +292,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       const SizedBox(height: 18),
                       InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        onTap: chooseCurrency,
+                        onTap: _isSaving ? null : chooseCurrency,
                         child: InputDecorator(
                           decoration: const InputDecoration(
                             labelText: 'Business currency',

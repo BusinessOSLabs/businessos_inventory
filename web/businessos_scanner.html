@@ -196,7 +196,7 @@
     <section id="scanner-content">
       <div id="heading">
         <h1>Scan Product Barcode</h1>
-        <p>Place the entire barcode inside the frame.</p>
+        <p>Point the camera at any visible barcode. The frame is only a guide.</p>
       </div>
 
       <div id="frame">
@@ -237,10 +237,7 @@
       willReadFrequently: true
     });
 
-    let stream = null;
-    let reader = null;
-    let scanTimer = null;
-    let scanSession = 0;
+    let controls = null;
     let detected = false;
 
     function sendToBusinessOS(type, payload = {}) {
@@ -259,19 +256,19 @@
     }
 
     function stopScanner() {
-      scanSession += 1;
+      try {
+        controls?.stop();
+      } catch (_) {}
 
-      if (scanTimer) {
-        clearTimeout(scanTimer);
-        scanTimer = null;
-      }
+      controls = null;
+
+      const stream = video.srcObject;
 
       if (stream) {
         stream.getTracks().forEach((track) => track.stop());
-        stream = null;
+        video.srcObject = null;
       }
 
-      video.srcObject = null;
       startButton.hidden = false;
     }
 
@@ -294,91 +291,31 @@
       }, 350);
     }
 
-    function cropCameraFrame() {
-      const sourceWidth = video.videoWidth;
-      const sourceHeight = video.videoHeight;
-
-      if (!sourceWidth || !sourceHeight) {
-        return false;
-      }
-
-      const frameAspect =
-        frame.clientWidth / Math.max(frame.clientHeight, 1);
-
-      const sourceAspect = sourceWidth / sourceHeight;
-
-      let sourceX = 0;
-      let sourceY = 0;
-      let cropWidth = sourceWidth;
-      let cropHeight = sourceHeight;
-
-      if (sourceAspect > frameAspect) {
-        cropWidth = sourceHeight * frameAspect;
-        sourceX = (sourceWidth - cropWidth) / 2;
-      } else {
-        cropHeight = sourceWidth / frameAspect;
-        sourceY = (sourceHeight - cropHeight) / 2;
-      }
-
-      canvas.width = 960;
-      canvas.height = Math.max(
-        360,
-        Math.round(canvas.width / frameAspect)
-      );
-
-      canvasContext.drawImage(
-        video,
-        sourceX,
-        sourceY,
-        cropWidth,
-        cropHeight,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
-
-      return true;
-    }
-
-    async function scanVisibleFrame(session) {
-      if (
-        session !== scanSession ||
-        detected ||
-        !reader ||
-        !stream
-      ) {
-        return;
-      }
-
+    async function improveCameraFocus() {
       try {
-        if (cropCameraFrame()) {
-          const result = await reader.decodeFromCanvas(canvas);
-          const code = result?.getText()?.trim();
+        const stream = video.srcObject;
+        const track = stream?.getVideoTracks?.()[0];
 
-          if (code) {
-            finishWithCode(code);
-            return;
-          }
+        if (!track) {
+          return;
+        }
+
+        const capabilities = track.getCapabilities?.();
+
+        if (
+          capabilities?.focusMode &&
+          Array.from(capabilities.focusMode).includes("continuous")
+        ) {
+          await track.applyConstraints({
+            advanced: [{ focusMode: "continuous" }]
+          });
         }
       } catch (error) {
-        const ignoredErrors = [
-          "NotFoundException",
-          "ChecksumException",
-          "FormatException"
-        ];
-
-        if (!ignoredErrors.includes(error?.name)) {
-          console.warn(
-            "BusinessOS barcode warning:",
-            error
-          );
-        }
+        console.info(
+          "Continuous focus is unavailable on this device.",
+          error
+        );
       }
-
-      scanTimer = setTimeout(() => {
-        scanVisibleFrame(session);
-      }, 140);
     }
 
     async function startScanner() {
@@ -387,38 +324,66 @@
       message.textContent = "Starting rear camera…";
 
       stopScanner();
-      const session = scanSession;
 
       try {
         if (!window.ZXingBrowser) {
           throw new Error("Barcode decoder could not be loaded.");
         }
 
-        reader = new ZXingBrowser.BrowserMultiFormatReader();
+        const reader =
+          new ZXingBrowser.BrowserMultiFormatReader();
 
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: {
-              ideal: "environment"
-            },
-            width: {
-              ideal: 1920
-            },
-            height: {
-              ideal: 1080
+        controls = await reader.decodeFromConstraints(
+          {
+            audio: false,
+            video: {
+              facingMode: {
+                ideal: "environment"
+              },
+              width: {
+                ideal: 1920
+              },
+              height: {
+                ideal: 1080
+              }
+            }
+          },
+          video,
+          (result, error) => {
+            if (detected) {
+              return;
+            }
+
+            if (result) {
+              const code = result.getText()?.trim();
+
+              if (code) {
+                finishWithCode(code);
+              }
+
+              return;
+            }
+
+            if (
+              error &&
+              error.name !== "NotFoundException" &&
+              error.name !== "ChecksumException" &&
+              error.name !== "FormatException"
+            ) {
+              console.warn(
+                "BusinessOS barcode warning:",
+                error
+              );
             }
           }
-        });
+        );
 
-        video.srcObject = stream;
         await video.play();
+        await improveCameraFocus();
 
         startButton.hidden = true;
         message.textContent =
-          "Scanning automatically — keep the barcode inside the frame.";
-
-        scanVisibleFrame(session);
+          "Scanning automatically — point the camera at any visible barcode.";
       } catch (error) {
         stopScanner();
 
