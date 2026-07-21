@@ -49,7 +49,7 @@ We are looking for small businesses and entrepreneurs to test BusinessOS and pro
 Have suggestions or want to test?
 
 Contact:
-your-email@example.com
+businessoslabs@outlook.com
 
 
 ## Mission
