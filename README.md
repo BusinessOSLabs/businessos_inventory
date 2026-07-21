@@ -31,9 +31,6 @@ Designed to help business owners understand:
 
 ![Inventory](screenshots/inventory.png)
 
-### Register
-
-![Register](screenshots/register.png)
 
 
 ## Early Release
